@@ -4,3 +4,4 @@ echo node_modules/
 echo android/
 echo ios/
 echo *.log
+node_modules

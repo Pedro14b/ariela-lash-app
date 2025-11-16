@@ -23,7 +23,7 @@ export default class AgendaScreen extends Component {
       dataSelecionada: hoje,
       agendamentos: {},
       clientes: [],
-      // modal prompt state
+      searchQuery: '',
       promptVisible: false,
       promptNome: '',
       promptHorario: null,
@@ -31,7 +31,6 @@ export default class AgendaScreen extends Component {
       selectedClientName: '',
       showNewClientForm: false,
       newClientPhone: '',
-      // tipo de serviço selecionado (default)
       selectedProcedure: 'Alongamento de Cílios',
       serviceTypes: ['Alongamento de Cílios', 'Refill', 'Remoção', 'Higienização'],
     };
@@ -44,34 +43,21 @@ export default class AgendaScreen extends Component {
   async carregarDados() {
     try {
       const rows = await getAllAgendamentos();
-      const clientes = await (async () => {
-        try {
-          return await (await import('../utils/database')).getClientes();
-        } catch (e) {
-          // fallback: usar função importada no topo
-          try {
-            const { getClientes } = require('../utils/database');
-            return await getClientes();
-          } catch (_) {
-            return [];
-          }
-        }
-      })();
+      const { getClientes } = await import('../utils/database');
+      const clientes = await getClientes();
 
       // transformar rows em mapa { date: { time: ag } }
       const map = {};
       (rows || []).forEach((r) => {
-        const parts = (r.data_hora || '').split(' ');
-        const date = parts[0];
-        const time = parts[1] ? parts[1].slice(0, 5) : '';
+        const [date, time] = (r.data_hora || '').split(' ');
+        const horario = time ? time.slice(0, 5) : '';
         if (!map[date]) map[date] = {};
-        // include ids and raw data_hora so we can delete or reference the appointment
-        map[date][time] = {
+        map[date][horario] = {
           id: r.id,
           cliente_id: r.cliente_id,
           cliente: r.nome,
           procedimento: r.procedimento,
-          horario: time,
+          horario,
           data_hora: r.data_hora,
         };
       });
@@ -89,53 +75,45 @@ export default class AgendaScreen extends Component {
   }
 
   async confirmarAgendamento() {
-    const { dataSelecionada, promptHorario, promptNome, agendamentos, selectedClientId, selectedClientName, showNewClientForm, newClientPhone, selectedProcedure } = this.state;
-    // se usuário escolheu criar novo cliente
+    const { dataSelecionada, promptHorario, promptNome, selectedClientId, showNewClientForm, newClientPhone, selectedProcedure } = this.state;
     let clienteId = selectedClientId;
-    let clienteNome = selectedClientName || promptNome;
+    let clienteNome = promptNome.trim();
+
+    if (!clienteNome) {
+      Alert.alert('Erro', 'Informe o nome do cliente.');
+      return;
+    }
 
     try {
       if (showNewClientForm) {
-        const nomeTrim = (promptNome || '').trim();
-        if (!nomeTrim) {
-          Alert.alert('Erro', 'Informe o nome do cliente.');
-          return;
-        }
-  clienteId = await addCliente(nomeTrim, newClientPhone || '', JSON.stringify([{ data: dataSelecionada, procedimento: selectedProcedure }]));
-        clienteNome = nomeTrim;
+        clienteId = await addCliente(clienteNome, newClientPhone || '', JSON.stringify([{ data: dataSelecionada, procedimento: selectedProcedure }]));
       } else if (!clienteId) {
-        // se não escolheu cliente existente nem criou novo, tentar usar promptNome como fallback
-        const nomeTrim = (promptNome || '').trim();
-        if (!nomeTrim) {
-          Alert.alert('Erro', 'Selecione ou informe o nome do cliente.');
-          return;
-        }
-        // busca cliente por nome; cria se não existir
-        let cliente = await getClienteByName(nomeTrim);
+        let cliente = await getClienteByName(clienteNome);
         if (!cliente) {
-          clienteId = await addCliente(nomeTrim, '', JSON.stringify([{ data: dataSelecionada, procedimento: selectedProcedure }]));
+          clienteId = await addCliente(clienteNome, '', JSON.stringify([{ data: dataSelecionada, procedimento: selectedProcedure }]));
         } else {
           clienteId = cliente.id;
         }
-        clienteNome = nomeTrim;
       }
 
-      // persistir agendamento no formato 'YYYY-MM-DD HH:MM:SS'
       const dataHoraStr = `${dataSelecionada} ${promptHorario}:00`;
-  await addAgendamento(clienteId, dataHoraStr, selectedProcedure, 60);
+      await addAgendamento(clienteId, dataHoraStr, selectedProcedure, 60);
 
-      // agenda notificação (10 minutos antes)
+      // agenda notificação (15 minutos antes)
       const dataHora = new Date(`${dataSelecionada}T${promptHorario}`);
-      try {
-        NotificationService.agendarNotificacao(dataHora, clienteNome, 10);
-      } catch (e) {
-        console.warn('Erro ao agendar notificação:', e);
-      }
+      NotificationService.agendarNotificacao(dataHora, clienteNome, 15).catch(e => console.warn('Erro ao agendar notificação:', e));
 
-      // Recarregar dados
       await this.carregarDados();
-
-  this.setState({ promptVisible: false, promptNome: '', promptHorario: null, selectedClientId: null, selectedClientName: '', showNewClientForm: false, newClientPhone: '', selectedProcedure: 'Alongamento de Cílios' });
+      this.setState({ 
+        promptVisible: false, 
+        promptNome: '', 
+        promptHorario: null, 
+        selectedClientId: null, 
+        selectedClientName: '', 
+        showNewClientForm: false, 
+        newClientPhone: '', 
+        selectedProcedure: 'Alongamento de Cílios' 
+      });
       Alert.alert('Sucesso', `Agendado para ${promptHorario}!`);
     } catch (e) {
       console.warn('Erro ao salvar agendamento:', e);
@@ -171,15 +149,8 @@ export default class AgendaScreen extends Component {
       <View style={styles.container}>
         <TouchableOpacity
           onPress={() => {
-            if (this.props.onVoltar) return this.props.onVoltar();
-            if (this.props.navigation) {
-              try {
-                if (this.props.navigation.canGoBack && this.props.navigation.canGoBack()) this.props.navigation.goBack();
-                else this.props.navigation.navigate && this.props.navigation.navigate('Home');
-              } catch (e) {
-                // fallback silencioso
-              }
-            }
+            if (this.props.onVoltar) this.props.onVoltar();
+            else if (this.props.navigation?.goBack) this.props.navigation.goBack();
           }}
           style={styles.botaoVoltar}
         >
@@ -212,7 +183,7 @@ export default class AgendaScreen extends Component {
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                   <View>
-                    <Text style={ag ? styles.textoOcupado : null}>{horario}</Text>
+                    <Text style={ag ? styles.textoOcupado : styles.textoLivre}>{horario}</Text>
                     {ag && <Text style={styles.clienteAgendado}>{ag.cliente}</Text>}
                   </View>
                   {ag && (
@@ -235,16 +206,40 @@ export default class AgendaScreen extends Component {
             <View style={{ width: '95%', maxHeight: '80%', backgroundColor: '#fff', padding: 20, borderRadius: 8 }}>
               <Text style={{ fontWeight: 'bold', marginBottom: 8 }}>Selecionar cliente</Text>
 
+              {/* Barra de busca */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFF9FB', borderWidth: 2, borderColor: '#E07A9D', borderRadius: 8, marginBottom: 10, paddingHorizontal: 12 }}>
+                <TextInput
+                  style={{ flex: 1, padding: 10, fontSize: 16, color: '#8A2A5E' }}
+                  placeholder="🔍 Buscar cliente..."
+                  placeholderTextColor="#C9A0B0"
+                  value={this.state.searchQuery}
+                  onChangeText={(text) => this.setState({ searchQuery: text })}
+                />
+                {this.state.searchQuery.length > 0 && (
+                  <TouchableOpacity onPress={() => this.setState({ searchQuery: '' })} style={{ padding: 8 }}>
+                    <Text style={{ color: '#E07A9D', fontSize: 18 }}>✕</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
               {/* Lista de clientes */}
               <ScrollView style={{ maxHeight: 200, marginBottom: 10 }}>
                 {clientes && clientes.length > 0 ? (
-                  clientes.map((c) => (
+                  clientes
+                    .filter(c => {
+                      const query = this.state.searchQuery.toLowerCase();
+                      if (!query) return true;
+                      const nome = (c.nome || '').toLowerCase();
+                      const telefone = (c.telefone || '').toLowerCase();
+                      return nome.includes(query) || telefone.includes(query);
+                    })
+                    .map((c) => (
                     <TouchableOpacity
                       key={c.id || c.telefone || String(c.nome)}
-                      onPress={() => this.setState({ selectedClientId: c.id, selectedClientName: c.nome, promptNome: c.nome, showNewClientForm: false })}
+                      onPress={() => this.setState({ selectedClientId: c.id, selectedClientName: c.nome, promptNome: c.nome, showNewClientForm: false, searchQuery: '' })}
                       style={{ padding: 10, borderBottomWidth: 1, borderColor: '#eee', backgroundColor: selectedClientId === c.id ? '#FADADD' : '#fff' }}
                     >
-                      <Text style={{ fontWeight: '600' }}>{c.nome}</Text>
+                      <Text style={{ fontWeight: '600', color: '#8A2A5E' }}>{c.nome}</Text>
                       <Text style={{ color: '#666' }}>{c.telefone}</Text>
                     </TouchableOpacity>
                   ))
@@ -253,16 +248,16 @@ export default class AgendaScreen extends Component {
                 )}
               </ScrollView>
 
-              <TouchableOpacity onPress={() => this.setState({ showNewClientForm: !showNewClientForm, selectedClientId: null })} style={{ marginBottom: 10 }}>
+              <TouchableOpacity onPress={() => this.setState({ showNewClientForm: !showNewClientForm, selectedClientId: null, searchQuery: '' })} style={{ marginBottom: 10 }}>
                 <Text style={{ color: '#E07A9D' }}>{showNewClientForm ? 'Cancelar novo cliente' : '+ Adicionar novo cliente'}</Text>
               </TouchableOpacity>
 
               {showNewClientForm && (
                 <>
                   <Text style={{ fontWeight: 'bold', marginBottom: 8 }}>Nome do cliente</Text>
-                  <TextInput value={promptNome} onChangeText={(t) => this.setState({ promptNome: t })} style={{ borderWidth: 1, borderColor: '#ddd', padding: 8, borderRadius: 6, marginBottom: 8 }} />
+                  <TextInput value={promptNome} onChangeText={(t) => this.setState({ promptNome: t })} placeholderTextColor="#C9A0B0" style={{ borderWidth: 1, borderColor: '#ddd', padding: 8, borderRadius: 6, marginBottom: 8, color: '#8A2A5E' }} />
                   <Text style={{ fontWeight: 'bold', marginBottom: 8 }}>Telefone (opcional)</Text>
-                  <TextInput value={newClientPhone} onChangeText={(t) => this.setState({ newClientPhone: t })} style={{ borderWidth: 1, borderColor: '#ddd', padding: 8, borderRadius: 6, marginBottom: 8 }} />
+                  <TextInput value={newClientPhone} onChangeText={(t) => this.setState({ newClientPhone: t })} placeholderTextColor="#C9A0B0" style={{ borderWidth: 1, borderColor: '#ddd', padding: 8, borderRadius: 6, marginBottom: 8, color: '#8A2A5E' }} />
                 </>
               )}
 
@@ -292,7 +287,7 @@ export default class AgendaScreen extends Component {
               {!showNewClientForm && (
                 <>
                   <Text style={{ fontWeight: 'bold', marginBottom: 8 }}>Ou informe o nome rapidamente</Text>
-                  <TextInput value={promptNome} onChangeText={(t) => this.setState({ promptNome: t })} style={{ borderWidth: 1, borderColor: '#ddd', padding: 8, borderRadius: 6 }} />
+                  <TextInput value={promptNome} onChangeText={(t) => this.setState({ promptNome: t })} placeholderTextColor="#C9A0B0" style={{ borderWidth: 1, borderColor: '#ddd', padding: 8, borderRadius: 6, color: '#8A2A5E' }} />
                 </>
               )}
 
@@ -360,6 +355,11 @@ const styles = StyleSheet.create({
   },
   slotOcupado: {
     backgroundColor: '#FADADD',
+  },
+  textoLivre: {
+    color: '#8A2A5E',
+    fontSize: 16,
+    fontWeight: '500',
   },
   textoOcupado: {
     color: '#E07A9D',

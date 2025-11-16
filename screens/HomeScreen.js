@@ -1,67 +1,53 @@
-// screens/HomeScreen.js
+
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Linking, ScrollView, Dimensions } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Linking, ScrollView, Dimensions, Alert } from 'react-native';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { getAllAgendamentos } from '../utils/database';
+import { useFocusEffect } from '@react-navigation/native';
 
-// Substitua estes valores pelos seus reais (ou passe via config/props)
-const INSTAGRAM_HANDLE = ''; // ex: 'ariela.lash'
+
+const INSTAGRAM_URL = 'https://www.instagram.com/arielalashdesigner';
 const WHATSAPP_PHONE = ''; // ex: '5511999999999' (com código do país, sem +)
 
 const HomeScreen = ({ navigation }) => {
   const [proximos, setProximos] = useState([]);
   const windowHeight = Dimensions.get('window').height;
-  // add extra bottom padding so footer social buttons are not covered by the tab bar
   const contentStyle = { ...styles.container, minHeight: windowHeight + 140, paddingBottom: 160 };
 
-  useEffect(() => {
-    let mounted = true;
-    async function load() {
-      try {
-        const all = await getAllAgendamentos();
-        const now = new Date();
-        const upcoming = (all || [])
-          .map((a) => ({ ...a, dateObj: a.data_hora ? new Date(a.data_hora.replace(' ', 'T')) : null }))
-          .filter((a) => a.dateObj && a.dateObj >= now)
-          .sort((a, b) => a.dateObj - b.dateObj)
-          .slice(0, 3);
-        if (mounted) setProximos(upcoming);
-      } catch (e) {
-        console.warn('Erro ao carregar próximos agendamentos:', e);
-      }
-    }
-    load();
-    const timer = setInterval(load, 30000);
-    return () => {
-      mounted = false;
-      clearInterval(timer);
-    };
-  }, []);
-
-  const abrirInstagram = async () => {
-    const url = INSTAGRAM_HANDLE ? `https://instagram.com/${INSTAGRAM_HANDLE}` : 'https://instagram.com';
+  const loadAgendamentos = async () => {
     try {
-      await Linking.openURL(url);
+      const all = await getAllAgendamentos();
+      const now = new Date();
+      const upcoming = (all || [])
+        .map((a) => ({ ...a, dateObj: a.data_hora ? new Date(a.data_hora.replace(' ', 'T')) : null }))
+        .filter((a) => a.dateObj && a.dateObj >= now)
+        .sort((a, b) => a.dateObj - b.dateObj)
+        .slice(0, 3);
+      setProximos(upcoming);
     } catch (e) {
-      console.warn('Erro abrindo Instagram:', e);
+      console.warn('Erro ao carregar próximos agendamentos:', e);
     }
   };
 
-  const abrirWhatsApp = async () => {
-    if (!WHATSAPP_PHONE) {
-      const url = 'https://wa.me/';
-      try {
-        await Linking.openURL(url);
-      } catch (e) {
-        console.warn('Erro abrindo WhatsApp:', e);
-      }
-      return;
-    }
-    const url = `https://wa.me/${WHATSAPP_PHONE}`;
+ 
+  useFocusEffect(
+    React.useCallback(() => {
+      loadAgendamentos();
+    }, [])
+  );
+
+  // Recarrega a cada 30 segundos
+  useEffect(() => {
+    const timer = setInterval(loadAgendamentos, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const abrirInstagram = async () => {
     try {
-      await Linking.openURL(url);
+      await Linking.openURL(INSTAGRAM_URL);
     } catch (e) {
-      console.warn('Erro abrindo WhatsApp:', e);
+      console.warn('Erro abrindo Instagram:', e);
+      Alert.alert('Erro', 'Não foi possível abrir o Instagram.');
     }
   };
 
@@ -116,15 +102,11 @@ const HomeScreen = ({ navigation }) => {
         )}
       </View>
 
-      {/* Footer: social buttons placed at the end of the scrollable content */}
+      {/* Footer: social button placed at the end of the scrollable content */}
       <View style={styles.rowButtons}>
         <TouchableOpacity style={styles.iconButton} onPress={abrirInstagram}>
           <Ionicons name="logo-instagram" size={28} color="#fff" />
           <Text style={styles.iconText}>Instagram</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.iconButton} onPress={abrirWhatsApp}>
-          <Ionicons name="logo-whatsapp" size={28} color="#fff" />
-          <Text style={styles.iconText}>WhatsApp</Text>
         </TouchableOpacity>
       </View>
     </ScrollView>

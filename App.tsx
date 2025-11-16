@@ -1,25 +1,14 @@
 import 'react-native-gesture-handler';
 import React, { useState, useEffect } from 'react';
-import * as reactNative from 'react-native';
+import { View, ActivityIndicator, Text, StyleSheet } from 'react-native';
+import { NavigationContainer } from '@react-navigation/native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { Ionicons } from '@expo/vector-icons';
 import ClientesScreen from './screens/ClientesScreen';
 import AgendaScreen from './screens/AgendaScreen';
 import HomeScreen from './screens/HomeScreen';
-import { NavigationContainer } from '@react-navigation/native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { initDatabase } from './utils/database';
 import NotificationService from './utils/PushNotification';
-// @ts-ignore - expo's vector icons are available at runtime in managed projects
-import { Ionicons } from '@expo/vector-icons';
-
-// Se você ainda não tiver, defina as props para os componentes
-// Por exemplo, se ClientesScreen e AgendaScreen têm uma prop `onVoltar`:
-// interface ClientesScreenProps {
-//   onVoltar: () => void;
-// }
-
-// interface AgendaScreenProps {
-//   onVoltar: () => void;
-// }
 
 const Tab = createBottomTabNavigator();
 
@@ -40,25 +29,12 @@ const App: React.FC = () => {
     bootstrap();
   }, []);
 
-
-  const renderHome = () => (
-    <reactNative.View style={styles.container}>
-      <reactNative.Text style={styles.titulo}>Ariela Lash Designer</reactNative.Text>
-      <reactNative.TouchableOpacity style={styles.botao} onPress={() => { /* kept for compatibility */ }}>
-        <reactNative.Text style={styles.botaoTexto}>Clientes</reactNative.Text>
-      </reactNative.TouchableOpacity>
-      <reactNative.TouchableOpacity style={styles.botao} onPress={() => { /* kept for compatibility */ }}>
-        <reactNative.Text style={styles.botaoTexto}>Agenda</reactNative.Text>
-      </reactNative.TouchableOpacity>
-    </reactNative.View>
-  );
-
   if (!ready) {
     return (
-      <reactNative.View style={[styles.container, { justifyContent: 'center' }]}> 
-        <reactNative.ActivityIndicator size="large" color="#E07A9D" />
-        <reactNative.Text style={{ marginTop: 12, color: '#E07A9D' }}>Carregando...</reactNative.Text>
-      </reactNative.View>
+      <View style={[styles.container, { justifyContent: 'center' }]}> 
+        <ActivityIndicator size="large" color="#E07A9D" />
+        <Text style={{ marginTop: 12, color: '#E07A9D' }}>Carregando...</Text>
+      </View>
     );
   }
 
@@ -73,9 +49,9 @@ const App: React.FC = () => {
               if (route.name === 'Agenda') name = 'calendar-outline';
               if (route.name === 'Clientes') name = 'people-outline';
               return (
-                <reactNative.View style={focused ? styles.iconWrapActive : styles.iconWrap}>
+                <View style={focused ? styles.iconWrapActive : styles.iconWrap}>
                   <Ionicons name={name} size={22} color={focused ? '#fff' : color} />
-                </reactNative.View>
+                </View>
               );
             },
             tabBarActiveTintColor: '#E07A9D',
@@ -108,23 +84,9 @@ const App: React.FC = () => {
   );
 };
 
-const footerStyles = reactNative.StyleSheet.create({
-  footer: {
-    height: 64,
-    borderTopWidth: 1,
-    borderColor: '#eee',
-    backgroundColor: '#FFF',
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-  },
-  item: { alignItems: 'center' },
-  label: { fontSize: 12, marginTop: 2 },
-});
-
 export default App;
 
-const styles = reactNative.StyleSheet.create({
+const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#FADADD',

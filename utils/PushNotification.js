@@ -14,63 +14,70 @@ Notifications.setNotificationHandler({
 class NotificationService {
   async configure() {
     try {
-      // Detect environment and provide a clearer warning when running in Expo Go
-      // or in simulators/emulators where remote push notifications are not
-      // supported. This helps avoid confusion for developers testing locally.
       if (Constants.appOwnership === 'expo') {
         console.warn(
-          '[NotificationService] Running in Expo Go. Remote push notifications (expo push) will NOT work here.\n' +
-            'To test remote push notifications, build a development client or a standalone app with EAS Build:\n' +
-            'https://docs.expo.dev/clients/introduction/ and https://docs.expo.dev/build/introduction/'
+          '[NotificationService] Expo Go detectado. Notificações remotas não funcionarão.\n' +
+            'Para testar, use EAS Build: https://docs.expo.dev/build/introduction/'
         );
       }
 
-      // Emulators e alguns ambientes podem não ser dispositivos reais.
       if (!Device.isDevice) {
-        console.warn('[NotificationService] Device.isDevice is false — push behavior may be limited in simulator/emulator.');
+        console.warn('[NotificationService] Emulador/Simulador detectado - funcionalidade limitada.');
       }
 
-      // Peça permissão em qualquer ambiente (Expo Go / device); alguns emuladores
-      // podem retornar falsos negativos para Device.isDevice, então é mais seguro
-      // checar e solicitar permissões sempre.
       const { status: existingStatus } = await Notifications.getPermissionsAsync();
       let finalStatus = existingStatus;
+      
       if (existingStatus !== 'granted') {
         const { status } = await Notifications.requestPermissionsAsync();
         finalStatus = status;
       }
-      console.log('[NotificationService] permission status:', finalStatus);
+      
+      console.log('[NotificationService] Status de permissão:', finalStatus);
     } catch (e) {
       console.warn('Erro ao configurar notificações:', e);
     }
   }
 
-  async agendarNotificacao(dataHora, cliente, minutosAntes = 10) {
-    const dataNotif = new Date(dataHora);
+  async agendarNotificacao(dataHora, cliente, minutosAntes = 15) {
+    const dataAgendamento = new Date(dataHora);
+    const dataNotif = new Date(dataAgendamento);
     dataNotif.setMinutes(dataNotif.getMinutes() - minutosAntes);
-    const agora = new Date();
-    if (dataNotif <= agora) return;
+    
+    // Formatar data e hora para exibição
+    const dia = dataAgendamento.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const hora = dataAgendamento.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
     try {
-      // Use um objeto explícito de trigger para maior compatibilidade.
+      // Notificação imediata de confirmação
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: 'Lembrete',
-          body: `Atendimento com ${cliente} em ${minutosAntes} minutos!`,
+          title: '✅ Agendamento Confirmado',
+          body: `Cliente: ${cliente}\nData: ${dia}\nHorário: ${hora}`,
         },
-        trigger: { date: dataNotif },
+        trigger: null, // null = imediato
       });
-      console.log('[NotificationService] scheduled notification at', dataNotif.toString());
+
+      // Notificação de lembrete (15 minutos antes)
+      if (dataNotif > new Date()) {
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: '⏰ Atendimento em 15 minutos!',
+            body: `Cliente: ${cliente}\nHorário: ${hora}\n\n💬 Lembre-se de confirmar com a cliente!`,
+          },
+          trigger: { date: dataNotif },
+        });
+        console.log('[NotificationService] Lembrete agendado para', dataNotif.toString());
+      }
     } catch (e) {
-      console.warn('Erro ao agendar notificação (expo-notifications):', e);
+      console.warn('Erro ao agendar notificação:', e);
     }
   }
 
-  // utilitário para depuração: cancela todas as notificações agendadas
   async cancelarTodas() {
     try {
       await Notifications.cancelAllScheduledNotificationsAsync();
-      console.log('[NotificationService] cancelou todas as notificações agendadas');
+      console.log('[NotificationService] Todas as notificações canceladas');
     } catch (e) {
       console.warn('Erro ao cancelar notificações:', e);
     }

@@ -12,6 +12,7 @@ export default class ClientesScreen extends Component {
       nome: '',
       telefone: '',
       clientes: [],
+      searchQuery: '',
       detailVisible: false,
       detailClient: null,
       detailAppointments: [],
@@ -19,6 +20,16 @@ export default class ClientesScreen extends Component {
       editNome: '',
       editTelefone: '',
     };
+  }
+
+  parseHistorico(historico) {
+    try {
+      if (typeof historico === 'string') return JSON.parse(historico);
+      if (Array.isArray(historico)) return historico;
+    } catch (e) {
+      console.warn('Erro parseando histórico:', e);
+    }
+    return [];
   }
 
   componentDidMount() {
@@ -37,11 +48,14 @@ export default class ClientesScreen extends Component {
   }
 
   async adicionarCliente() {
-    if (!this.state.nome || !this.state.telefone) return;
+    if (!this.state.nome.trim()) {
+      Alert.alert('Erro', 'Por favor, digite o nome do cliente.');
+      return;
+    }
 
     const novoCliente = {
-      nome: this.state.nome,
-      telefone: this.state.telefone,
+      nome: this.state.nome.trim(),
+      telefone: this.state.telefone.trim(),
       historico: [{ data: new Date().toISOString().split('T')[0], procedimento: 'Novo cliente' }],
     };
 
@@ -51,8 +65,10 @@ export default class ClientesScreen extends Component {
       console.log('[UI] adicionarCliente result id:', newId);
       this.setState({ nome: '', telefone: '' });
       await this.carregarClientes();
+      Alert.alert('Sucesso', 'Cliente adicionado com sucesso!');
     } catch (e) {
       console.warn('Erro ao salvar cliente:', e);
+      Alert.alert('Erro', 'Não foi possível salvar o cliente.');
     }
   }
 
@@ -82,26 +98,15 @@ export default class ClientesScreen extends Component {
   }
 
   renderCliente({ item }) {
-    // historico pode ser um array ou uma string JSON dependendo do caminho (sqlite vs AsyncStorage fallback)
-    let historico = [];
-    try {
-      if (typeof item.historico === 'string') {
-        historico = JSON.parse(item.historico);
-      } else if (Array.isArray(item.historico)) {
-        historico = item.historico;
-      }
-    } catch (e) {
-      console.warn('Erro parseando historico do cliente:', e);
-      historico = [];
-    }
-
-    const ultimo = historico && historico.length > 0 ? historico[historico.length - 1]?.data : '-';
+    const historico = this.parseHistorico(item.historico);
+    const ultimo = historico.length > 0 ? historico[historico.length - 1]?.data : '-';
+    const telefoneTexto = item.telefone && item.telefone.trim() ? item.telefone : 'Sem telefone';
 
     return (
       <TouchableOpacity onPress={() => this.abrirDetalhesCliente(item)}>
         <View style={styles.cardCliente}>
           <Text style={styles.nomeCliente}>{item.nome}</Text>
-          <Text>📞 {item.telefone}</Text>
+          <Text style={{ color: item.telefone && item.telefone.trim() ? '#333' : '#999' }}>📞 {telefoneTexto}</Text>
           <Text>Último: {ultimo}</Text>
         </View>
       </TouchableOpacity>
@@ -114,13 +119,8 @@ export default class ClientesScreen extends Component {
         <TouchableOpacity
           style={styles.botaoVoltar}
           onPress={() => {
-            if (this.props.onVoltar) return this.props.onVoltar();
-            if (this.props.navigation) {
-              try {
-                if (this.props.navigation.canGoBack && this.props.navigation.canGoBack()) this.props.navigation.goBack();
-                else this.props.navigation.navigate && this.props.navigation.navigate('Home');
-              } catch (e) {}
-            }
+            if (this.props.onVoltar) this.props.onVoltar();
+            else if (this.props.navigation?.goBack) this.props.navigation.goBack();
           }}
         >
           <Text style={styles.textoVoltar}>← Voltar</Text>
@@ -128,15 +128,33 @@ export default class ClientesScreen extends Component {
 
         <Text style={styles.titulo}>Clientes</Text>
 
+        {/* Barra de busca */}
+        <View style={styles.searchContainer}>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="🔍 Buscar por nome ou telefone..."
+            placeholderTextColor="#C9A0B0"
+            value={this.state.searchQuery}
+            onChangeText={(text) => this.setState({ searchQuery: text })}
+          />
+          {this.state.searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => this.setState({ searchQuery: '' })} style={styles.clearButton}>
+              <Text style={{ color: '#E07A9D', fontSize: 18 }}>✕</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
         <TextInput
           style={styles.input}
           placeholder="Nome"
+          placeholderTextColor="#C9A0B0"
           value={this.state.nome}
           onChangeText={(text) => this.setState({ nome: text })}
         />
         <TextInput
           style={styles.input}
           placeholder="Telefone"
+          placeholderTextColor="#C9A0B0"
           value={this.state.telefone}
           onChangeText={(text) => this.setState({ telefone: text })}
         />
@@ -145,7 +163,13 @@ export default class ClientesScreen extends Component {
         </TouchableOpacity>
 
         <FlatList
-          data={this.state.clientes}
+          data={this.state.clientes.filter(cliente => {
+            const query = this.state.searchQuery.toLowerCase();
+            if (!query) return true;
+            const nome = (cliente.nome || '').toLowerCase();
+            const telefone = (cliente.telefone || '').toLowerCase();
+            return nome.includes(query) || telefone.includes(query);
+          })}
           renderItem={this.renderCliente.bind(this)}
           keyExtractor={(item) => (item.id ? String(item.id) : item.telefone)}
           style={styles.lista}
@@ -173,13 +197,7 @@ export default class ClientesScreen extends Component {
 
                 <Text style={{ fontWeight: 'bold', marginTop: 8 }}>Histórico do cliente</Text>
                 {(() => {
-                  let hist = [];
-                  try {
-                    if (typeof this.state.detailClient?.historico === 'string') hist = JSON.parse(this.state.detailClient.historico);
-                    else if (Array.isArray(this.state.detailClient?.historico)) hist = this.state.detailClient.historico;
-                  } catch (e) {
-                    hist = [];
-                  }
+                  const hist = this.parseHistorico(this.state.detailClient?.historico);
                   return hist.length > 0 ? hist.map((h, idx) => (
                     <View key={`h-${idx}`} style={{ paddingVertical: 6, borderBottomWidth: 1, borderColor: '#eee' }}>
                       <Text>{h.data} — {h.procedimento || JSON.stringify(h)}</Text>
@@ -286,7 +304,26 @@ const styles = StyleSheet.create({
   botaoVoltar: { alignSelf: 'flex-start', marginBottom: 10 },
   textoVoltar: { color: '#E07A9D' },
   titulo: { fontSize: 24, fontWeight: 'bold', color: '#E07A9D', marginBottom: 20, textAlign: 'center' },
-  input: { borderWidth: 1, borderColor: '#F4A7B9', padding: 10, marginBottom: 10, borderRadius: 8 },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: '#E07A9D',
+    borderRadius: 8,
+    marginBottom: 20,
+    paddingHorizontal: 12,
+  },
+  searchInput: {
+    flex: 1,
+    padding: 12,
+    fontSize: 16,
+    color: '#8A2A5E',
+  },
+  clearButton: {
+    padding: 8,
+  },
+  input: { borderWidth: 1, borderColor: '#F4A7B9', padding: 10, marginBottom: 10, borderRadius: 8, color: '#8A2A5E' },
   botao: { backgroundColor: '#F4A7B9', padding: 12, borderRadius: 8, alignItems: 'center', marginBottom: 20 },
   botaoTexto: { color: 'white', fontWeight: 'bold' },
   lista: { marginTop: 10 },

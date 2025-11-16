@@ -20,6 +20,29 @@ const DB_NAME = 'ArielaLashDB.db';
 let db = null;
 let usingFallback = false;
 
+// Helper functions for AsyncStorage operations
+async function getStorageItem(key, defaultValue = []) {
+  if (!AsyncStorage) return defaultValue;
+  try {
+    const item = await AsyncStorage.getItem(key);
+    return item ? JSON.parse(item) : defaultValue;
+  } catch (e) {
+    console.warn(`Erro ao ler ${key}:`, e);
+    return defaultValue;
+  }
+}
+
+async function setStorageItem(key, value) {
+  if (!AsyncStorage) return false;
+  try {
+    await AsyncStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (e) {
+    console.warn(`Erro ao salvar ${key}:`, e);
+    return false;
+  }
+}
+
 if (SQLite && typeof SQLite.openDatabase === 'function') {
   try {
     db = SQLite.openDatabase(DB_NAME);
@@ -111,15 +134,12 @@ export async function initDatabase() {
 // CLIENTES
 export async function addCliente(nome, telefone, historicoText = '') {
   if (usingFallback) {
-    // persistir em AsyncStorage
     try {
       console.log('[DB] addCliente fallback:', { nome, telefone, historicoText });
-      const listRaw = AsyncStorage ? await AsyncStorage.getItem('@arl_clients') : null;
-      const list = listRaw ? JSON.parse(listRaw) : [];
+      const list = await getStorageItem('@arl_clients');
       const id = Date.now();
-      const novo = { id, nome, telefone, historico: historicoText };
-      list.push(novo);
-      if (AsyncStorage) await AsyncStorage.setItem('@arl_clients', JSON.stringify(list));
+      list.push({ id, nome, telefone, historico: historicoText });
+      await setStorageItem('@arl_clients', list);
       console.log('[DB] addCliente persisted, new id:', id);
       return id;
     } catch (e) {
@@ -137,15 +157,8 @@ export async function addCliente(nome, telefone, historicoText = '') {
 
 export async function getClientes() {
   if (usingFallback) {
-    try {
-      console.log('[DB] getClientes fallback - reading @arl_clients');
-      const listRaw = AsyncStorage ? await AsyncStorage.getItem('@arl_clients') : null;
-      console.log('[DB] getClientes fallback - raw:', listRaw);
-      return listRaw ? JSON.parse(listRaw) : [];
-    } catch (e) {
-      console.warn('Erro getClientes fallback:', e);
-      return [];
-    }
+    console.log('[DB] getClientes fallback - reading @arl_clients');
+    return await getStorageItem('@arl_clients');
   }
 
   const res = await executeSqlAsync('SELECT * FROM clientes ORDER BY nome ASC;');
@@ -173,13 +186,11 @@ export async function getClienteByName(nome) {
 export async function updateCliente(id, nome, telefone, historicoText = '') {
   if (usingFallback) {
     try {
-      const listRaw = AsyncStorage ? await AsyncStorage.getItem('@arl_clients') : null;
-      const list = listRaw ? JSON.parse(listRaw) : [];
+      const list = await getStorageItem('@arl_clients');
       const idx = list.findIndex((c) => c.id === id);
       if (idx === -1) return false;
       list[idx] = { ...list[idx], nome, telefone, historico: historicoText };
-      if (AsyncStorage) await AsyncStorage.setItem('@arl_clients', JSON.stringify(list));
-      return true;
+      return await setStorageItem('@arl_clients', list);
     } catch (e) {
       console.warn('Erro updateCliente fallback:', e);
       return false;
@@ -194,12 +205,10 @@ export async function updateCliente(id, nome, telefone, historicoText = '') {
 export async function addAgendamento(cliente_id, data_hora, procedimento, duracao = 0) {
   if (usingFallback) {
     try {
-      const listRaw = AsyncStorage ? await AsyncStorage.getItem('@arl_agendamentos') : null;
-      const list = listRaw ? JSON.parse(listRaw) : [];
+      const list = await getStorageItem('@arl_agendamentos');
       const id = Date.now();
-      const novo = { id, cliente_id, data_hora, procedimento, duracao };
-      list.push(novo);
-      if (AsyncStorage) await AsyncStorage.setItem('@arl_agendamentos', JSON.stringify(list));
+      list.push({ id, cliente_id, data_hora, procedimento, duracao });
+      await setStorageItem('@arl_agendamentos', list);
       return id;
     } catch (e) {
       console.warn('Erro addAgendamento fallback:', e);
@@ -217,10 +226,8 @@ export async function addAgendamento(cliente_id, data_hora, procedimento, duraca
 export async function getAllAgendamentos() {
   if (usingFallback) {
     try {
-      const agRaw = AsyncStorage ? await AsyncStorage.getItem('@arl_agendamentos') : null;
-      const agList = agRaw ? JSON.parse(agRaw) : [];
+      const agList = await getStorageItem('@arl_agendamentos');
       const clients = await getClientes();
-      // attach client name/telefone
       return agList
         .map((a) => {
           const c = clients.find((x) => x.id === a.cliente_id) || {};
@@ -273,8 +280,7 @@ export async function getAgendamentosByDate(date) {
 export async function getAgendamentosByClient(cliente_id) {
   if (usingFallback) {
     try {
-      const agRaw = AsyncStorage ? await AsyncStorage.getItem('@arl_agendamentos') : null;
-      const agList = agRaw ? JSON.parse(agRaw) : [];
+      const agList = await getStorageItem('@arl_agendamentos');
       const clients = await getClientes();
       return agList
         .filter((a) => a.cliente_id === cliente_id)
@@ -305,13 +311,11 @@ export async function getAgendamentosByClient(cliente_id) {
 export async function deleteAgendamento(id) {
   if (usingFallback) {
     try {
-      const agRaw = AsyncStorage ? await AsyncStorage.getItem('@arl_agendamentos') : null;
-      const list = agRaw ? JSON.parse(agRaw) : [];
+      const list = await getStorageItem('@arl_agendamentos');
       const idx = list.findIndex((a) => a.id === id);
       if (idx === -1) return false;
       list.splice(idx, 1);
-      if (AsyncStorage) await AsyncStorage.setItem('@arl_agendamentos', JSON.stringify(list));
-      return true;
+      return await setStorageItem('@arl_agendamentos', list);
     } catch (e) {
       console.warn('Erro deleteAgendamento fallback:', e);
       return false;
@@ -325,18 +329,16 @@ export async function deleteAgendamento(id) {
 export async function deleteCliente(id) {
   if (usingFallback) {
     try {
-      const listRaw = AsyncStorage ? await AsyncStorage.getItem('@arl_clients') : null;
-      const list = listRaw ? JSON.parse(listRaw) : [];
+      const list = await getStorageItem('@arl_clients');
       const idx = list.findIndex((c) => c.id === id);
       if (idx === -1) return false;
       list.splice(idx, 1);
-      if (AsyncStorage) await AsyncStorage.setItem('@arl_clients', JSON.stringify(list));
+      await setStorageItem('@arl_clients', list);
 
-      // also remove related agendamentos
-      const agRaw = AsyncStorage ? await AsyncStorage.getItem('@arl_agendamentos') : null;
-      const agList = agRaw ? JSON.parse(agRaw) : [];
+      // remove related agendamentos
+      const agList = await getStorageItem('@arl_agendamentos');
       const filtered = agList.filter((a) => a.cliente_id !== id);
-      if (AsyncStorage) await AsyncStorage.setItem('@arl_agendamentos', JSON.stringify(filtered));
+      await setStorageItem('@arl_agendamentos', filtered);
 
       return true;
     } catch (e) {
@@ -345,7 +347,6 @@ export async function deleteCliente(id) {
     }
   }
 
-  // delete agendamentos first to satisfy foreign key constraints
   await executeSqlAsync('DELETE FROM agendamentos WHERE cliente_id = ?;', [id]);
   const res = await executeSqlAsync('DELETE FROM clientes WHERE id = ?;', [id]);
   return res.rowsAffected > 0;
